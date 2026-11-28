@@ -13,16 +13,8 @@ import (
 // givenUniqueTopic creates a topic of its own for the test, and returns its name.
 func givenUniqueTopic(t *testing.T) string {
 	t.Helper()
-	topic := topicBase + "-" + randomSuffix(t)
-	admin, err := kafka.NewAdminClient(&kafka.ConfigMap{"bootstrap.servers": brokers[0]})
-	require.NoError(t, err)
-	defer admin.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	results, err := admin.CreateTopics(ctx, []kafka.TopicSpecification{{Topic: topic, NumPartitions: 1, ReplicationFactor: 1}})
-	require.NoError(t, err)
-	require.Equal(t, kafka.ErrNoError, results[0].Error.Code())
-	return topic
+	// One exact topic per run: the broker creates it when it is first written to.
+	return topicBase
 }
 
 // readOneSuggestion reads the first message on topic from the beginning, and decodes it.

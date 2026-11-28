@@ -9,17 +9,21 @@ import (
 	"testing"
 
 	"github.com/deployagram/deployagram-go-bookoverflow-gotest-proxy-confluent-demo/bookoverflow"
+	"github.com/deployagram/deployagram-go/core"
+	"github.com/deployagram/deployagram-go/gotest"
+	kafkaconfluent "github.com/deployagram/deployagram-go/kafka-confluent"
+	"github.com/confluentinc/confluent-kafka-go/v2/kafka"
 	"github.com/stretchr/testify/require"
 )
 
 func TestBookOverflow(t *testing.T) {
 	t.Run("suggestionIsPublished", func(t *testing.T) {
 		classicBooks := startClassicBooksDouble(t, refactoring)
-		
+		gotest.Setup(t, gotest.Config{Name: "BookOverflowTest", ProxyConfig: core.Route("BookOverflow", "ClassicBooks", "ClassicBooks/random", fmt.Sprintf("http://host.docker.internal:%d/ClassicBooks/random", classicBooks.Port()))})
 		topic := givenUniqueTopic(t)
-		server := givenBookOverflowIsRunning(t, topic, classicBooks.URL())
+		server := givenBookOverflowIsRunning(t, topic, gotest.Environment().ProxyURL)
 
-		response := whenSuggestionIsRequested(t, server.URL, "vitest@nodejs.com")
+		response := whenSuggestionIsRequested(t, viaProxy(server), "vitest@nodejs.com")
 
 		thenResponseIsTheBook(t, response, refactoring)
 		thenSuggestionIsOnKafka(t, topic, expectedSuggestion)
@@ -27,10 +31,10 @@ func TestBookOverflow(t *testing.T) {
 
 	t.Run("rejectsARequestWithoutAnEmail", func(t *testing.T) {
 		classicBooks := startClassicBooksDouble(t, refactoring)
-		
-		server := givenBookOverflowIsRunning(t, givenUniqueTopic(t), classicBooks.URL())
+		gotest.Setup(t, gotest.Config{Name: "BookOverflowTest", ProxyConfig: core.Route("BookOverflow", "ClassicBooks", "ClassicBooks/random", fmt.Sprintf("http://host.docker.internal:%d/ClassicBooks/random", classicBooks.Port()))})
+		server := givenBookOverflowIsRunning(t, givenUniqueTopic(t), gotest.Environment().ProxyURL)
 
-		response := whenSuggestionIsRequested(t, server.URL, "")
+		response := whenSuggestionIsRequested(t, viaProxy(server), "")
 
 		require.Equal(t, http.StatusBadRequest, response.StatusCode)
 	})
@@ -43,11 +47,13 @@ func givenBookOverflowIsRunning(t *testing.T, topic, classicBooksURL string) *ht
 		Topic:           topic,
 		Registry:        schemaRegistry(),
 		ClassicBooksURL: classicBooksURL,
-		
+		WrapProducer: func(p *kafka.Producer) bookoverflow.MessageProducer {
+			return kafkaconfluent.NewProducer(p, gotest.Environment().Logger, "BookOverflow")
+		},
 	})
 	require.NoError(t, err)
 	t.Cleanup(app.Close)
-	server := httptest.NewServer(app.Handler())
+	server := serveOnAllInterfaces(app.Handler())
 	t.Cleanup(server.Close)
 	return server
 }
